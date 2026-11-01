@@ -438,6 +438,21 @@ def ai_lead():
     return jsonify({"ok": True}), 200
 
 
+WP_ALERT_SECRET = os.environ.get("WP_ALERT_SECRET", "").strip()
+
+@app.route("/wp-alert", methods=["POST"])
+def wp_alert():
+    """WordPress (reorder reminder ityadi) se Telegram alert. Secret header zaroori."""
+    if not WP_ALERT_SECRET or request.headers.get("X-CT-Secret", "") != WP_ALERT_SECRET:
+        return jsonify({"ok": False}), 403
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text", "")).strip()[:3500]
+    if not text or not TELEGRAM_CHAT_ID:
+        return jsonify({"ok": False, "msg": "text/chat missing"}), 200
+    r = tg_send(TELEGRAM_CHAT_ID, text)
+    return jsonify({"ok": bool(r is not None and r.status_code == 200)}), 200
+
+
 @app.route("/", methods=["GET"])
 def home():
     return "CardiTabs WhatsApp Bot is running!", 200
