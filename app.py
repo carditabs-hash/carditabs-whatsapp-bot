@@ -139,6 +139,13 @@ def process_message(text, from_number):
         if keyword in text_lower:
             return answer
 
+    # Product / baaki sawaal -> AI (catalog se)
+    if GEMINI_API_KEY:
+        try:
+            return wa_ai_reply(text)
+        except Exception as e:
+            print("WA AI error:", e, flush=True)
+
     # Default fallback
     return (
         "Namaste! CardiTabs mein aapka swagat hai. Main in cheezon mein madad kar sakta hoon:\n\n"
@@ -162,6 +169,28 @@ def verify_webhook():
     return "Verification failed", 403
 
 
+_seen = {}
+
+def _handle_text(name, from_number, text):
+    try:
+        reply = process_message(text, from_number)
+    except Exception as e:
+        print("process error:", e, flush=True)
+        reply = "Shukriya! Humari team jaldi aapko jawab degi. Turant baat ke liye call karein: +91 95591 02009"
+    send_whatsapp_message(from_number, reply)
+    forward_to_owner(name, from_number, text, reply)
+
+
+def wa_ai_reply(text):
+    """WhatsApp par product ka sawaal -> catalog se AI jawab (naam, price, link)."""
+    reply, prods = ai_answer(text, [], budget=25)
+    lines = [reply.strip()]
+    for p in prods[:3]:
+        lines.append(f"\n• {p['name']} – Rs {p['price']}" + ("" if p.get("stock", True) else " (abhi stock mein nahi)") + f"\n  {p['url']}")
+    lines.append("\nOrder ya sawaal ke liye isi number par likhein ya call karein: +91 95591 02009")
+    return "\n".join(lines)
+
+
 @app.route("/webhook", methods=["POST"])
 def receive_message():
     data = request.get_json(silent=True) or {}
@@ -178,11 +207,18 @@ def receive_message():
             msg_type = message["type"]
             name = (value.get("contacts") or [{}])[0].get("profile", {}).get("name", "")
 
+            mid = message.get("id", "")
+            now = time.time()
+            for k in [k for k, t in _seen.items() if now - t > 3600]:
+                _seen.pop(k, None)
+            if mid and mid in _seen:
+                print(f"DUPLICATE skip: {mid[-12:]}", flush=True)
+                return jsonify({"status": "ok"}), 200
+            if mid:
+                _seen[mid] = now
             if msg_type == "text":
                 text = message["text"]["body"]
-                reply = process_message(text, from_number)
-                send_whatsapp_message(from_number, reply)
-                forward_to_owner(name, from_number, text, reply)
+                threading.Thread(target=_handle_text, args=(name, from_number, text), daemon=True).start()
             else:
                 reply = ("Shukriya! Aapka message mil gaya hai. Humari team jaldi aapko jawab degi. "
                          "Order status ke liye 'order [number]' likhein.")
@@ -247,7 +283,7 @@ def telegram_webhook():
 #  SHOP WITH AI  (website par "Shop with AI" chat ke liye)
 #  Render env: GEMINI_API_KEY (zaroori), GEMINI_MODEL (optional)
 # =====================================================================
-import json, time, html as _html
+import json, time, threading, html as _html
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()   # khali = apne aap sahi model chunega
 _model = {"name": GEMINI_MODEL, "t": 0, "pool": []}
@@ -282,8 +318,21 @@ def _strip(t):
     return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>|\[[^\]]*\]", " ", t or ""))).strip()
 
 def get_catalog():
-    if _catalog["items"] and time.time() - _catalog["t"] < 6 * 3600:
+    """Cache se turant do; purana ho to background mein naya lao (visitor ko wait na karna pade)."""
+    if _catalog["items"]:
+        if time.time() - _catalog["t"] > 6 * 3600 and not _catalog.get("busy"):
+            threading.Thread(target=_load_catalog, daemon=True).start()
         return _catalog["items"]
+    return _load_catalog()
+
+def _load_catalog():
+    _catalog["busy"] = True
+    try:
+        return _fetch_catalog()
+    finally:
+        _catalog["busy"] = False
+
+def _fetch_catalog():
     items, page = [], 1
     while page <= 5:
         try:
@@ -317,7 +366,9 @@ Rules:
 - If nothing in the catalog fits, say so and suggest WhatsApp for help.
 Return ONLY JSON: {"reply": "<text>", "product_ids": [<ids from catalog>]}"""
 
-def ai_answer(message, history):
+def ai_answer(message, history, budget=22):
+    t0 = time.time()
+    left = lambda: budget - (time.time() - t0)
     cat = get_catalog()
     lines = "\n".join(f'{c["id"]} | {c["name"]} | Rs {c["price"]} (MRP {c["mrp"]}) | {c["cat"]} | '
                       f'{"in stock" if c["stock"] else "out of stock"} | {c["desc"]}' for c in cat)
@@ -330,8 +381,11 @@ def ai_answer(message, history):
             "contents": contents,
             "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "maxOutputTokens": 800}}
     def call(model):
+        t = min(20, left())
+        if t < 4:
+            raise RuntimeError("AI time khatam")
         return requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                             headers={"x-goog-api-key": GEMINI_API_KEY}, json=body, timeout=40)
+                             headers={"x-goog-api-key": GEMINI_API_KEY}, json=body, timeout=t)
     first = pick_model()
     r = call(first)
     if r.status_code == 404:               # model band ho gaya -> naya chuno
@@ -340,6 +394,8 @@ def ai_answer(message, history):
     if r.status_code in (429, 500, 503):   # busy / quota -> dobara, phir dusra model
         tried = [first]
         for m in [first] + [x for x in _model.get("pool", []) if x != first]:
+            if left() < 6:
+                break
             time.sleep(1.5)
             r = call(m)
             tried.append(m)
@@ -389,7 +445,12 @@ def ai_shop():
         reply, prods = ai_answer(msg, data.get("history") or [])
     except Exception as e:
         print("AI error:", e, flush=True)
-        return jsonify({"reply": "Maaf kijiye, abhi jawab nahi de pa raha. WhatsApp karein: +91 95591 02009", "products": []}), 200
+        try:
+            if TELEGRAM_CHAT_ID:
+                tg_send(TELEGRAM_CHAT_ID, f"⚠️ Shop with AI – jawab FAIL hua (visitor ko WhatsApp number dikhaya)\nQ: {msg[:300]}\nError: {str(e)[:120]}")
+        except Exception:
+            pass
+        return jsonify({"reply": "Maaf kijiye, abhi jawab nahi de pa raha. Turant madad ke liye WhatsApp/Call karein: +91 95591 02009", "products": []}), 200
     try:
         if TELEGRAM_CHAT_ID:
             tg_send(TELEGRAM_CHAT_ID, f"🤖 Shop with AI\nQ: {msg[:300]}\nA: {reply[:300]}\nProducts: {', '.join(p['name'][:40] for p in prods) or '-'}")
@@ -451,6 +512,11 @@ def wp_alert():
         return jsonify({"ok": False, "msg": "text/chat missing"}), 200
     r = tg_send(TELEGRAM_CHAT_ID, text)
     return jsonify({"ok": bool(r is not None and r.status_code == 200)}), 200
+
+
+# server start hote hi catalog le aao, taaki pehla visitor wait na kare
+if GEMINI_API_KEY:
+    threading.Thread(target=_load_catalog, daemon=True).start()
 
 
 @app.route("/", methods=["GET"])
