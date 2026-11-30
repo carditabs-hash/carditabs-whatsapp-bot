@@ -309,6 +309,10 @@ def pick_model(force=False):
     _model.update(name=pool[0], t=time.time(), pool=(pool[:3] + lite[:2]))
     print("GEMINI MODEL:", pool[0], flush=True)
     return pool[0]
+class _Fake:
+    def __init__(self, code):
+        self.status_code, self.ok, self.text = code, False, "timeout"
+
 ALLOWED_ORIGINS = {"https://carditabs.com", "https://www.carditabs.com"}
 _UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"}
 _catalog = {"t": 0, "items": []}
@@ -323,7 +327,13 @@ def get_catalog():
         if time.time() - _catalog["t"] > 6 * 3600 and not _catalog.get("busy"):
             threading.Thread(target=_load_catalog, daemon=True).start()
         return _catalog["items"]
-    return _load_catalog()
+    if not _catalog.get("busy"):
+        threading.Thread(target=_load_catalog, daemon=True).start()
+    for _ in range(80):                      # max ~8 sec wait
+        if _catalog["items"] or (not _catalog.get("busy") and _ > 2):
+            break
+        time.sleep(0.1)
+    return _catalog["items"]
 
 def _load_catalog():
     _catalog["busy"] = True
@@ -337,7 +347,7 @@ def _fetch_catalog():
     while page <= 5:
         try:
             r = requests.get(f"{WC_SITE_URL}/wp-json/wc/store/v1/products",
-                             params={"per_page": 100, "page": page}, headers=_UA, timeout=20)
+                             params={"per_page": 100, "page": page}, headers=_UA, timeout=12)
             data = r.json() if r.ok else []
         except Exception as e:
             print("catalog error", e, flush=True); break
@@ -370,6 +380,8 @@ def ai_answer(message, history, budget=22):
     t0 = time.time()
     left = lambda: budget - (time.time() - t0)
     cat = get_catalog()
+    if not cat:
+        raise RuntimeError("catalog abhi load nahi hua")
     lines = "\n".join(f'{c["id"]} | {c["name"]} | Rs {c["price"]} (MRP {c["mrp"]}) | {c["cat"]} | '
                       f'{"in stock" if c["stock"] else "out of stock"} | {c["desc"]}' for c in cat)
     contents = []
@@ -381,19 +393,37 @@ def ai_answer(message, history, budget=22):
             "contents": contents,
             "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "maxOutputTokens": 800}}
     def call(model):
-        t = min(20, left())
+        t = min(12, left())
         if t < 4:
             raise RuntimeError("AI time khatam")
-        return requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                             headers={"x-goog-api-key": GEMINI_API_KEY}, json=body, timeout=t)
+        b = dict(body)
+        gc = dict(body["generationConfig"])
+        if not _model.get("nothink_bad"):
+            gc["thinkingConfig"] = ({"thinkingBudget": 0} if re.search(r"gemini-2\.", model)
+                                    else {"thinkingLevel": "minimal"})
+        b["generationConfig"] = gc
+        try:
+            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                              headers={"x-goog-api-key": GEMINI_API_KEY}, json=b, timeout=t)
+        except requests.exceptions.Timeout:
+            print(f"GEMINI timeout {model} ({t:.0f}s)", flush=True)
+            return _Fake(504)
+        if r.status_code == 400 and "thinking" in r.text.lower() and not _model.get("nothink_bad"):
+            print("GEMINI: thinkingConfig not supported, retry without", flush=True)
+            _model["nothink_bad"] = True
+            return call(model)
+        return r
     first = pick_model()
     r = call(first)
     if r.status_code == 404:               # model band ho gaya -> naya chuno
         first = pick_model(force=True)
         r = call(first)
-    if r.status_code in (429, 500, 503):   # busy / quota -> dobara, phir dusra model
+    if r.status_code in (429, 500, 503, 504):   # busy / quota -> dobara, phir dusra model
         tried = [first]
-        for m in [first] + [x for x in _model.get("pool", []) if x != first]:
+        pool = [x for x in _model.get("pool", []) if x != first]
+        if r.status_code == 504:
+            pool = sorted(pool, key=lambda x: "lite" not in x)
+        for m in pool + [first]:
             if left() < 6:
                 break
             time.sleep(1.5)
