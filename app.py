@@ -417,6 +417,8 @@ def ai_answer(message, history, budget=40):
         return r
     first = pick_model()
     r = call(first)
+    if not r.ok:
+        print(f"GEMINI {first} -> {r.status_code}", flush=True)
     if r.status_code == 404:               # model band ho gaya -> naya chuno
         first = pick_model(force=True)
         r = call(first)
@@ -432,7 +434,8 @@ def ai_answer(message, history, budget=40):
             r = call(m)
             tried.append(m)
             if r.ok:
-                print("GEMINI fallback ok:", m, flush=True)
+                print("GEMINI fallback ok:", m, "(ab yahi model pehle use hoga)", flush=True)
+                _model["name"], _model["t"] = m, time.time()
                 break
             if len(tried) >= 4:
                 break
