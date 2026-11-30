@@ -1,6 +1,8 @@
 import os
 import re
 import requests
+import netrc  # noqa: F401  (pehle se load; threads mein lazy import atakta tha)
+import email.utils  # noqa: F401
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -544,9 +546,17 @@ def wp_alert():
     return jsonify({"ok": bool(r is not None and r.status_code == 200)}), 200
 
 
-# server start hote hi catalog le aao, taaki pehla visitor wait na kare
-if GEMINI_API_KEY:
-    threading.Thread(target=_load_catalog, daemon=True).start()
+# pehli request aate hi catalog background mein le aao.
+# (Import ke samay thread chalane se Python import-lock mein atak jata tha.)
+_warm = {"done": False}
+
+@app.before_request
+def _warm_catalog():
+    if not _warm["done"] and GEMINI_API_KEY:
+        _warm["done"] = True
+        if not _catalog["items"] and not _catalog.get("busy"):
+            _catalog["busy"] = True
+            threading.Thread(target=_load_catalog, daemon=True).start()
 
 
 @app.route("/", methods=["GET"])
