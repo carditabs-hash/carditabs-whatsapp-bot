@@ -185,7 +185,7 @@ def _handle_text(name, from_number, text):
 
 def wa_ai_reply(text):
     """WhatsApp par product ka sawaal -> catalog se AI jawab (naam, price, link)."""
-    reply, prods = ai_answer(text, [], budget=25)
+    reply, prods = ai_answer(text, [], budget=45)
     lines = [reply.strip()]
     for p in prods[:3]:
         lines.append(f"\n• {p['name']} – Rs {p['price']}" + ("" if p.get("stock", True) else " (abhi stock mein nahi)") + f"\n  {p['url']}")
@@ -378,7 +378,7 @@ Rules:
 - If nothing in the catalog fits, say so and suggest WhatsApp for help.
 Return ONLY JSON: {"reply": "<text>", "product_ids": [<ids from catalog>]}"""
 
-def ai_answer(message, history, budget=22):
+def ai_answer(message, history, budget=40):
     t0 = time.time()
     left = lambda: budget - (time.time() - t0)
     cat = get_catalog()
@@ -395,7 +395,7 @@ def ai_answer(message, history, budget=22):
             "contents": contents,
             "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "maxOutputTokens": 800}}
     def call(model):
-        t = min(12, left())
+        t = min(22, left())
         if t < 4:
             raise RuntimeError("AI time khatam")
         b = dict(body)
