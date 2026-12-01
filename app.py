@@ -213,6 +213,90 @@ def _handle_text(name, from_number, text):
     forward_to_owner(name, from_number, text, reply)
 
 
+TYPE_HI = {"image": "📷 Photo", "video": "🎥 Video", "audio": "🎤 Voice/Audio", "voice": "🎤 Voice note",
+           "document": "📄 File", "sticker": "Sticker", "location": "📍 Location", "contacts": "👤 Contact card",
+           "reaction": "Reaction", "order": "🛒 Order"}
+
+def wa_media(media_id):
+    """WhatsApp se photo/file/voice download -> (bytes, mime). Fail ho to (None, None)."""
+    try:
+        h = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
+        info = requests.get(f"https://graph.facebook.com/v21.0/{media_id}", headers=h, timeout=15).json()
+        r = requests.get(info["url"], headers=h, timeout=30)
+        if r.ok and len(r.content) < 19_000_000:      # Telegram bot limit ~20MB
+            return r.content, info.get("mime_type", "")
+        print("MEDIA download fail:", r.status_code, len(r.content), flush=True)
+    except Exception as e:
+        print("MEDIA error:", e, flush=True)
+    return None, None
+
+def tg_file(kind, data, filename, caption):
+    method, field = {"image": ("sendPhoto", "photo"), "video": ("sendVideo", "video"),
+                     "audio": ("sendAudio", "audio"), "voice": ("sendVoice", "voice"),
+                     "sticker": ("sendDocument", "document")}.get(kind, ("sendDocument", "document"))
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}",
+                          data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000]},
+                          files={field: (filename, data)}, timeout=60)
+        if r.status_code != 200 and method == "sendVoice":   # voice fail -> file ki tarah bhejo
+            r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument",
+                              data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1000]},
+                              files={"document": (filename, data)}, timeout=60)
+        print(f"TG {method}: {r.status_code}", flush=True)
+        return r.status_code == 200
+    except Exception as e:
+        print("TG file error:", e, flush=True)
+        return False
+
+def describe_other(msg_type, m):
+    """Location/contact/reaction jaise message ko padhne layak text banana."""
+    if msg_type == "location":
+        loc = m.get("location", {})
+        return (f"📍 Location: {loc.get('name') or ''} {loc.get('address') or ''}\n"
+                f"https://maps.google.com/?q={loc.get('latitude')},{loc.get('longitude')}").strip()
+    if msg_type == "contacts":
+        out = []
+        for c in m.get("contacts", []):
+            nm = (c.get("name") or {}).get("formatted_name", "")
+            ph = ", ".join(p.get("phone", "") for p in c.get("phones", []))
+            out.append(f"👤 {nm}: {ph}")
+        return "\n".join(out) or "👤 Contact card"
+    if msg_type == "reaction":
+        return f"Reaction: {(m.get('reaction') or {}).get('emoji', '')}"
+    if msg_type == "order":
+        items = (m.get("order") or {}).get("product_items", [])
+        return "🛒 Order: " + ", ".join(f"{i.get('product_retailer_id')} x{i.get('quantity')}" for i in items)
+    return TYPE_HI.get(msg_type, msg_type)
+
+def _handle_other(name, number, msg_type, m):
+    kind = "voice" if (msg_type == "audio" and (m.get("audio") or {}).get("voice")) else msg_type
+    media = m.get(msg_type) or {}
+    cap_text = (media.get("caption") or "").strip()[:500]
+    if msg_type == "reaction":
+        reply = ""                                     # emoji par jawab nahi bhejna
+    elif msg_type in ("image", "video", "audio", "document", "sticker"):
+        reply = ("Shukriya! Aapki " + TYPE_HI.get(kind, "file").split(" ", 1)[-1].lower() +
+                 " mil gayi hai. Humari team dekh kar jaldi jawab degi. Turant baat ke liye call karein: +91 95591 02009")
+    else:
+        reply = "Shukriya! Aapka message mil gaya hai. Humari team jaldi jawab degi. Call: +91 95591 02009"
+    if reply:
+        send_whatsapp_message(number, reply)
+    header = (f"📩 WhatsApp {TYPE_HI.get(kind, msg_type)}\nNaam: {name}\nNumber: +{number}\n")
+    footer = (f"\n🤖 Bot ne jawab diya: {reply or '(koi jawab nahi)'}\n"
+              f"↩️ Jawab dene ke liye is message ko Reply karein.\n#wa{number}")
+    if media.get("id") and msg_type in ("image", "video", "audio", "document", "sticker"):
+        data, mime = wa_media(media["id"])
+        if data:
+            ext = (mime.split("/")[-1].split(";")[0] or "bin").replace("jpeg", "jpg")
+            fname = media.get("filename") or f"{kind}_{number}.{ext}"
+            cap = header + (f"Likha: {cap_text}\n" if cap_text else "") + footer
+            if tg_file(kind, data, fname, cap):
+                return
+        forward_to_owner(name, number, f"{TYPE_HI.get(kind, msg_type)} bheja, par download nahi ho paya. WhatsApp par customer se poochein." + (f" Likha: {cap_text}" if cap_text else ""), reply)
+        return
+    forward_to_owner(name, number, describe_other(msg_type, m), reply)
+
+
 def wa_ai_reply(text):
     """WhatsApp par product ka sawaal -> catalog se AI jawab (naam, price, link)."""
     reply, prods = ai_answer(text, [], budget=45)
@@ -255,11 +339,14 @@ def receive_message():
             if msg_type == "text":
                 text = message["text"]["body"]
                 threading.Thread(target=_handle_text, args=(name, from_number, text), daemon=True).start()
+            elif msg_type in ("button", "interactive"):
+                # customer ne button dabaya -> uska text hi uska message hai
+                b = message.get("button") or {}
+                it = message.get("interactive") or {}
+                text = b.get("text") or (it.get("button_reply") or {}).get("title") or (it.get("list_reply") or {}).get("title") or ""
+                threading.Thread(target=_handle_text, args=(name, from_number, text or "(button)"), daemon=True).start()
             else:
-                reply = ("Shukriya! Aapka message mil gaya hai. Humari team jaldi aapko jawab degi. "
-                         "Order status ke liye 'order [number]' likhein.")
-                send_whatsapp_message(from_number, reply)
-                forward_to_owner(name, from_number, f"[{msg_type} bheja - WhatsApp par hi dekhna sambhav nahi, customer se text mein poochein]", reply)
+                threading.Thread(target=_handle_other, args=(name, from_number, msg_type, message), daemon=True).start()
 
     except (KeyError, IndexError) as e:
         print(f"Error processing webhook: {e}", flush=True)
@@ -287,7 +374,8 @@ def telegram_webhook():
     if not TELEGRAM_CHAT_ID or chat_id != TELEGRAM_CHAT_ID:
         return jsonify({"ok": True}), 200
 
-    replied = (msg.get("reply_to_message") or {}).get("text", "")
+    rtm = msg.get("reply_to_message") or {}
+    replied = rtm.get("text") or rtm.get("caption") or ""
     m = re.search(r"#wa(\d{8,15})", replied)
     if not m:
         tg_send(chat_id, "Customer ko jawab dene ke liye uske WhatsApp wale message par 'Reply' karke likhein.",
