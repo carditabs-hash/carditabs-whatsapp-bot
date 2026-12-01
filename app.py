@@ -173,6 +173,36 @@ def verify_webhook():
 
 _seen = {}
 
+# ---- SPAM rokna ----
+# Render par env var BLOCKED_NUMBERS="16504475988,9198xxxxxxx" se number hamesha ke liye block karein.
+BLOCKED = {re.sub(r"\D", "", n) for n in os.environ.get("BLOCKED_NUMBERS", "").split(",") if n.strip()}
+_flood = {}      # number -> [timestamps]
+_muted = {}      # number -> mute khatam hone ka time
+REAL_TYPES = {"text", "image", "document", "audio", "video", "voice", "location", "contacts", "button", "interactive", "order", "sticker"}
+
+def spam_reason(num, msg_type, name, message):
+    now = time.time()
+    if num in BLOCKED:
+        return "blocked"
+    if msg_type not in REAL_TYPES or message.get("errors"):
+        return "unsupported/system message"          # jaise 131051 'Message type unknown'
+    if not num.startswith("91") and not name and msg_type != "text":
+        return "videshi number, bina naam, non-text"
+    if _muted.get(num, 0) > now:
+        return "flood (muted)"
+    hits = [t for t in _flood.get(num, []) if now - t < 600] + [now]
+    _flood[num] = hits
+    if len(hits) > 8:                                   # 10 min mein 8 se zyada message
+        _muted[num] = now + 3600
+        try:
+            if TELEGRAM_CHAT_ID:
+                tg_send(TELEGRAM_CHAT_ID, f"🚫 Spam/flood: +{num} ne 10 min mein {len(hits)} message bheje. 1 ghante ke liye mute kiya.\n"
+                                          f"Hamesha block ke liye Render env BLOCKED_NUMBERS mein {num} jodein.")
+        except Exception:
+            pass
+        return "flood"
+    return ""
+
 def _handle_text(name, from_number, text):
     try:
         reply = process_message(text, from_number)
@@ -218,6 +248,10 @@ def receive_message():
                 return jsonify({"status": "ok"}), 200
             if mid:
                 _seen[mid] = now
+            why = spam_reason(from_number, msg_type, name, message)
+            if why:
+                print(f"SPAM skip ({why}): {from_number[:4]}****{from_number[-3:]} type={msg_type}", flush=True)
+                return jsonify({"status": "ok"}), 200
             if msg_type == "text":
                 text = message["text"]["body"]
                 threading.Thread(target=_handle_text, args=(name, from_number, text), daemon=True).start()
