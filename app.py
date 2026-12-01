@@ -21,13 +21,25 @@ WC_CONSUMER_KEY = os.environ.get("WC_CONSUMER_KEY", "")
 WC_CONSUMER_SECRET = os.environ.get("WC_CONSUMER_SECRET", "")
 WC_SITE_URL = os.environ.get("WC_SITE_URL", "https://carditabs.com")
 
+
+
 # ---- FAQ RESPONSES ----
 FAQS = {
-    "shipping": "Hum pan-India shipping karte hain! Order aam taur par 24 ghante mein ship ho jaata hai. Details: carditabs.com/shipping-policy/",
-    "return": "Aap delivery ke 8 din ke andar return/exchange kar sakte hain agar product mein koi issue ho. Details: carditabs.com/refund-return-policy/",
-    "payment": "Hum COD, Credit/Debit Card, aur UPI accept karte hain.",
-    "contact": "Aap humein +91-9559102009 par call kar sakte hain, ya info@carditabs.com par email kar sakte hain.",
-    "warranty": "Zyadatar products par 1-3 saal ki manufacturer warranty hoti hai, product ke hisaab se.",
+    "shipping": {"en": "We ship across India! Orders usually ship within 24 hours. Details: carditabs.com/shipping-policy/",
+                 "hi": "हम पूरे भारत में डिलीवरी करते हैं! ऑर्डर आम तौर पर 24 घंटे में शिप हो जाता है। जानकारी: carditabs.com/shipping-policy/",
+                 "hl": "Hum pan-India shipping karte hain! Order aam taur par 24 ghante mein ship ho jaata hai. Details: carditabs.com/shipping-policy/"},
+    "return": {"en": "You can return/exchange within 8 days of delivery if there is any issue with the product. Details: carditabs.com/refund-return-policy/",
+               "hi": "प्रोडक्ट में कोई दिक्कत हो तो डिलीवरी के 8 दिन के अंदर रिटर्न/एक्सचेंज कर सकते हैं। जानकारी: carditabs.com/refund-return-policy/",
+               "hl": "Aap delivery ke 8 din ke andar return/exchange kar sakte hain agar product mein koi issue ho. Details: carditabs.com/refund-return-policy/"},
+    "payment": {"en": "We accept Cash on Delivery, Credit/Debit Cards and UPI.",
+                "hi": "हम कैश ऑन डिलीवरी, क्रेडिट/डेबिट कार्ड और UPI लेते हैं।",
+                "hl": "Hum COD, Credit/Debit Card, aur UPI accept karte hain."},
+    "contact": {"en": "Call us at +91 95591 02009 or email enquiry@carditabs.com.",
+                "hi": "हमें +91 95591 02009 पर कॉल करें या enquiry@carditabs.com पर ईमेल करें।",
+                "hl": "Aap humein +91 95591 02009 par call kar sakte hain, ya enquiry@carditabs.com par email kar sakte hain."},
+    "warranty": {"en": "Most products come with a 1-3 year manufacturer warranty, depending on the product.",
+                 "hi": "ज़्यादातर प्रोडक्ट पर 1-3 साल की मैन्युफ़ैक्चरर वारंटी होती है, प्रोडक्ट के हिसाब से।",
+                 "hl": "Zyadatar products par 1-3 saal ki manufacturer warranty hoti hai, product ke hisaab se."},
 }
 
 
@@ -84,6 +96,98 @@ def _last10(num):
     return digits[-10:]
 
 
+# ---- LANGUAGE (default English) ----
+# Customer "language" / "bhasha" / "भाषा" likh kar ya button se English / हिंदी / Hinglish chun sakta hai.
+import json as _json, threading as _th
+LANGS = ("en", "hi", "hl")
+LANG_FILE = os.environ.get("LANG_FILE", "/tmp/wa_lang.json")
+_lang_lock = _th.Lock()
+try:
+    _LANG = _json.load(open(LANG_FILE))
+except Exception:
+    _LANG = {}
+_asked = set()          # is server-run mein kis number ko picker dikha diya
+
+def get_lang(num):
+    return _LANG.get(num, "en")
+
+def set_lang(num, lang):
+    with _lang_lock:
+        _LANG[num] = lang
+        try:
+            _json.dump(_LANG, open(LANG_FILE, "w"))
+        except Exception:
+            pass
+
+T = {
+ "menu": {
+  "en": "Hello! Welcome to CardiTabs. I can help you with:\n\n- Order status: type 'order [number]'\n- Shipping info: type 'shipping'\n- Return policy: type 'return'\n- Payment options: type 'payment'\n- Contact info: type 'contact'\n- Or just type the product you need, e.g. 'BP monitor'\n\nTo talk to us directly, call +91 95591 02009.",
+  "hi": "नमस्ते! CardiTabs में आपका स्वागत है। मैं इनमें मदद कर सकता हूँ:\n\n- ऑर्डर स्टेटस: 'order [नंबर]' लिखें\n- शिपिंग जानकारी: 'shipping' लिखें\n- रिटर्न पॉलिसी: 'return' लिखें\n- पेमेंट विकल्प: 'payment' लिखें\n- संपर्क: 'contact' लिखें\n- या जो प्रोडक्ट चाहिए उसका नाम लिखें, जैसे 'BP मशीन'\n\nसीधे बात करने के लिए +91 95591 02009 पर कॉल करें।",
+  "hl": "Namaste! CardiTabs mein aapka swagat hai. Main in cheezon mein madad kar sakta hoon:\n\n- Order status: 'order [number]' likhein\n- Shipping info: 'shipping' likhein\n- Return policy: 'return' likhein\n- Payment options: 'payment' likhein\n- Contact info: 'contact' likhein\n- Ya jo product chahiye uska naam likhein, jaise 'BP machine'\n\nSeedha baat karne ke liye +91 95591 02009 par call karein."},
+ "order_ask": {
+  "en": "To check your order status, send your order number. Example: 'order 12345'",
+  "hi": "ऑर्डर स्टेटस देखने के लिए अपना ऑर्डर नंबर भेजें। जैसे: 'order 12345'",
+  "hl": "Order status check karne ke liye apna order number bhejein. Jaise: 'order 12345'"},
+ "order_status": {
+  "en": "Order #{id} status: {st}\nTotal: Rs {total}",
+  "hi": "ऑर्डर #{id} का स्टेटस: {st}\nकुल: Rs {total}",
+  "hl": "Order #{id} ka status: {st}\nTotal: Rs {total}"},
+ "order_err": {
+  "en": "We could not check the order status right now. Please try again in a little while.",
+  "hi": "अभी ऑर्डर स्टेटस नहीं देख पा रहे हैं। कृपया थोड़ी देर बाद कोशिश करें।",
+  "hl": "Order status check karne mein problem aa rahi hai. Please thodi der baad try karein."},
+ "not_matched": {
+  "en": "Sorry, this order is not registered with this WhatsApp number. Please message from the number used while ordering, or call +91 95591 02009.",
+  "hi": "माफ़ कीजिए, यह ऑर्डर इस WhatsApp नंबर से रजिस्टर्ड नहीं मिला। कृपया उसी नंबर से मैसेज करें जो ऑर्डर करते समय दिया था, या +91 95591 02009 पर कॉल करें।",
+  "hl": "Maaf kijiye, ye order aapke is WhatsApp number se registered nahi mila. Kripya usi number se message karein jo order karte waqt diya tha, ya +91 95591 02009 par call karein."},
+ "thanks": {
+  "en": "Thank you! We have received your message. Our team will reply soon. For an immediate call: +91 95591 02009",
+  "hi": "धन्यवाद! आपका मैसेज मिल गया है। हमारी टीम जल्दी जवाब देगी। तुरंत बात के लिए कॉल करें: +91 95591 02009",
+  "hl": "Shukriya! Aapka message mil gaya hai. Humari team jaldi jawab degi. Turant baat ke liye call karein: +91 95591 02009"},
+ "media_thanks": {
+  "en": "Thank you! We have received your {what}. Our team will check it and reply soon. For an immediate call: +91 95591 02009",
+  "hi": "धन्यवाद! आपकी {what} मिल गई है। हमारी टीम देखकर जल्दी जवाब देगी। तुरंत बात के लिए कॉल करें: +91 95591 02009",
+  "hl": "Shukriya! Aapki {what} mil gayi hai. Humari team dekh kar jaldi jawab degi. Turant baat ke liye call karein: +91 95591 02009"},
+ "ai_footer": {
+  "en": "To order or ask anything, reply here or call: +91 95591 02009",
+  "hi": "ऑर्डर या सवाल के लिए यहीं लिखें या कॉल करें: +91 95591 02009",
+  "hl": "Order ya sawaal ke liye isi number par likhein ya call karein: +91 95591 02009"},
+ "oos": {"en": " (out of stock)", "hi": " (अभी स्टॉक में नहीं)", "hl": " (abhi stock mein nahi)"},
+ "lang_set": {
+  "en": "✅ Language set to English. How can I help you? You can type a product name, e.g. 'CPAP machine'.",
+  "hi": "✅ भाषा हिंदी चुनी गई। बताइए, मैं क्या मदद करूँ? आप प्रोडक्ट का नाम लिख सकते हैं, जैसे 'CPAP मशीन'।",
+  "hl": "✅ Language Hinglish set ho gayi. Batayiye kya madad karoon? Product ka naam likh sakte hain, jaise 'CPAP machine'."},
+ "picker": "🌐 Choose your language / अपनी भाषा चुनें\n(You can change it anytime by typing 'language')",
+}
+MEDIA_WORD = {
+ "en": {"image": "photo", "video": "video", "audio": "audio", "voice": "voice note", "document": "file", "sticker": "sticker"},
+ "hi": {"image": "फ़ोटो", "video": "वीडियो", "audio": "ऑडियो", "voice": "वॉइस नोट", "document": "फ़ाइल", "sticker": "स्टिकर"},
+ "hl": {"image": "photo", "video": "video", "audio": "audio", "voice": "voice note", "document": "file", "sticker": "sticker"},
+}
+STATUS_TXT = {
+ "en": {"pending": "Awaiting payment", "processing": "Being processed, will ship soon", "on-hold": "On hold",
+        "completed": "Delivered", "cancelled": "Cancelled", "refunded": "Refunded", "shipped": "Shipped"},
+ "hi": {"pending": "पेमेंट का इंतज़ार", "processing": "ऑर्डर प्रोसेस हो रहा है, जल्दी शिप होगा", "on-hold": "ऑर्डर होल्ड पर है",
+        "completed": "डिलीवर हो चुका है", "cancelled": "कैंसिल हो गया है", "refunded": "रिफ़ंड हो गया है", "shipped": "शिप हो चुका है"},
+ "hl": {"pending": "Payment ka wait ho raha hai", "processing": "Order process ho raha hai, jaldi ship hoga", "on-hold": "Order hold par hai",
+        "completed": "Order deliver ho chuka hai", "cancelled": "Order cancel ho gaya hai", "refunded": "Order refund ho gaya hai", "shipped": "Order ship ho chuka hai"},
+}
+LANG_WORDS = {"en": ("english", "1", "eng"), "hi": ("हिंदी", "हिन्दी", "hindi", "2"), "hl": ("hinglish", "3")}
+LANG_CMDS = ("language", "lang", "bhasha", "bhasa", "भाषा", "change language")
+
+def t(key, lang, **kw):
+    v = T[key]
+    v = v.get(lang, v["en"]) if isinstance(v, dict) else v
+    return v.format(**kw) if kw else v
+
+def pick_lang_word(text):
+    x = text.strip().lower().strip(".!")
+    for lg, words in LANG_WORDS.items():
+        if x in words:
+            return lg
+    return None
+
+
 NOT_MATCHED_MSG = (
     "Maaf kijiye, ye order aapke is WhatsApp number se registered nahi mila. "
     "Kripya usi number se message karein jo order karte waqt diya tha, "
@@ -91,12 +195,12 @@ NOT_MATCHED_MSG = (
 )
 
 
-def get_order_status(order_id, from_number):
+def get_order_status(order_id, from_number, lang="en"):
     try:
         url = f"{WC_SITE_URL}/wp-json/wc/v3/orders/{order_id}"
         r = requests.get(url, auth=(WC_CONSUMER_KEY, WC_CONSUMER_SECRET), timeout=20)
         if r.status_code != 200:
-            return NOT_MATCHED_MSG
+            return t("not_matched", lang)
         order = r.json()
         sender = _last10(from_number)
         phones = {
@@ -106,59 +210,39 @@ def get_order_status(order_id, from_number):
         phones.discard("")
         if not sender or sender not in phones:
             print(f"ORDER {order_id}: phone mismatch for sender ending {sender[-4:]}", flush=True)
-            return NOT_MATCHED_MSG
+            return t("not_matched", lang)
         status = order.get("status", "unknown")
-        total = order.get("total", "N/A")
-        status_map = {
-            "pending": "Payment ka wait ho raha hai",
-            "processing": "Order process ho raha hai, jaldi ship hoga",
-            "on-hold": "Order hold par hai",
-            "completed": "Order deliver ho chuka hai",
-            "cancelled": "Order cancel ho gaya hai",
-            "refunded": "Order refund ho gaya hai",
-            "shipped": "Order ship ho chuka hai"
-        }
-        friendly_status = status_map.get(status, status)
-        return f"Order #{order_id} ka status: {friendly_status}\nTotal: Rs {total}"
+        st = STATUS_TXT.get(lang, STATUS_TXT["en"]).get(status, status)
+        return t("order_status", lang, id=order_id, st=st, total=order.get("total", "N/A"))
     except Exception as e:
         print(f"Order lookup error: {e}", flush=True)
-        return "Order status check karne mein problem aa rahi hai. Please thodi der baad try karein."
-
+        return t("order_err", lang)
 
 def process_message(text, from_number):
+    lang = get_lang(from_number)
     text_lower = text.lower().strip()
 
     # Order status check: "order 12345" or "order status 12345"
-    if "order" in text_lower:
+    if "order" in text_lower or "ऑर्डर" in text_lower:
         digits = "".join(filter(str.isdigit, text_lower))
         if digits:
-            return get_order_status(digits, from_number)
-        else:
-            return "Order status check karne ke liye, apna order number bhejein. Jaise: 'order 12345'"
+            return get_order_status(digits, from_number, lang)
+        return t("order_ask", lang)
 
     # FAQ matching
     for keyword, answer in FAQS.items():
         if keyword in text_lower:
-            return answer
+            return answer.get(lang, answer["en"])
 
     # Product / baaki sawaal -> AI (catalog se)
     if GEMINI_API_KEY:
         try:
-            return wa_ai_reply(text)
+            return wa_ai_reply(text, lang)
         except Exception as e:
             print("WA AI error:", e, flush=True)
 
     # Default fallback
-    return (
-        "Namaste! CardiTabs mein aapka swagat hai. Main in cheezon mein madad kar sakta hoon:\n\n"
-        "- Order status: 'order [number]' likhein\n"
-        "- Shipping info: 'shipping' likhein\n"
-        "- Return policy: 'return' likhein\n"
-        "- Payment options: 'payment' likhein\n"
-        "- Contact info: 'contact' likhein\n\n"
-        "Ya humse seedha baat karne ke liye +91-9559102009 par call karein."
-    )
-
+    return t("menu", lang)
 
 @app.route("/webhook", methods=["GET"])
 def verify_webhook():
@@ -204,14 +288,47 @@ def spam_reason(num, msg_type, name, message):
     return ""
 
 def _handle_text(name, from_number, text):
+    lg = pick_lang_word(text)
+    low = text.strip().lower()
+    if lg and (from_number in _asked or from_number in _LANG or low not in ("1", "2", "3")):
+        set_lang(from_number, lg)
+        reply = t("lang_set", lg)
+        send_whatsapp_message(from_number, reply)
+        forward_to_owner(name, from_number, text, reply)
+        return
+    if low in LANG_CMDS:
+        _asked.add(from_number)
+        send_lang_picker(from_number)
+        forward_to_owner(name, from_number, text, "(language chunne ke buttons bheje)")
+        return
     try:
         reply = process_message(text, from_number)
     except Exception as e:
         print("process error:", e, flush=True)
-        reply = "Shukriya! Humari team jaldi aapko jawab degi. Turant baat ke liye call karein: +91 95591 02009"
+        reply = t("thanks", get_lang(from_number))
     send_whatsapp_message(from_number, reply)
     forward_to_owner(name, from_number, text, reply)
+    if from_number not in _LANG and from_number not in _asked:   # naya customer -> ek baar language buttons
+        _asked.add(from_number)
+        send_lang_picker(from_number)
 
+
+def send_lang_picker(to):
+    """WhatsApp reply buttons: English / हिंदी / Hinglish"""
+    payload = {"messaging_product": "whatsapp", "to": to, "type": "interactive",
+               "interactive": {"type": "button", "body": {"text": T["picker"]},
+                               "action": {"buttons": [
+                                   {"type": "reply", "reply": {"id": "lang_en", "title": "English"}},
+                                   {"type": "reply", "reply": {"id": "lang_hi", "title": "हिंदी"}},
+                                   {"type": "reply", "reply": {"id": "lang_hl", "title": "Hinglish"}}]}}}
+    try:
+        r = requests.post(f"https://graph.facebook.com/v21.0/{PHONE_NUMBER_ID}/messages",
+                          headers={"Authorization": f"Bearer {WHATSAPP_TOKEN}"}, json=payload, timeout=20)
+        print(f"LANG PICKER to {to[:4]}***: {r.status_code}", flush=True)
+        if r.status_code != 200:     # buttons na chalein to text
+            send_whatsapp_message(to, T["picker"] + "\n1 = English\n2 = हिंदी\n3 = Hinglish")
+    except Exception as e:
+        print("picker error:", e, flush=True)
 
 TYPE_HI = {"image": "📷 Photo", "video": "🎥 Video", "audio": "🎤 Voice/Audio", "voice": "🎤 Voice note",
            "document": "📄 File", "sticker": "Sticker", "location": "📍 Location", "contacts": "👤 Contact card",
@@ -272,13 +389,13 @@ def _handle_other(name, number, msg_type, m):
     kind = "voice" if (msg_type == "audio" and (m.get("audio") or {}).get("voice")) else msg_type
     media = m.get(msg_type) or {}
     cap_text = (media.get("caption") or "").strip()[:500]
+    lang = get_lang(number)
     if msg_type == "reaction":
         reply = ""                                     # emoji par jawab nahi bhejna
     elif msg_type in ("image", "video", "audio", "document", "sticker"):
-        reply = ("Shukriya! Aapki " + TYPE_HI.get(kind, "file").split(" ", 1)[-1].lower() +
-                 " mil gayi hai. Humari team dekh kar jaldi jawab degi. Turant baat ke liye call karein: +91 95591 02009")
+        reply = t("media_thanks", lang, what=MEDIA_WORD[lang].get(kind, MEDIA_WORD[lang]["document"]))
     else:
-        reply = "Shukriya! Aapka message mil gaya hai. Humari team jaldi jawab degi. Call: +91 95591 02009"
+        reply = t("thanks", lang)
     if reply:
         send_whatsapp_message(number, reply)
     header = (f"📩 WhatsApp {TYPE_HI.get(kind, msg_type)}\nNaam: {name}\nNumber: +{number}\n")
@@ -297,15 +414,14 @@ def _handle_other(name, number, msg_type, m):
     forward_to_owner(name, number, describe_other(msg_type, m), reply)
 
 
-def wa_ai_reply(text):
+def wa_ai_reply(text, lang="en"):
     """WhatsApp par product ka sawaal -> catalog se AI jawab (naam, price, link)."""
-    reply, prods = ai_answer(text, [], budget=45)
+    reply, prods = ai_answer(text, [], budget=45, lang=lang)
     lines = [reply.strip()]
     for p in prods[:3]:
-        lines.append(f"\n• {p['name']} – Rs {p['price']}" + ("" if p.get("stock", True) else " (abhi stock mein nahi)") + f"\n  {p['url']}")
-    lines.append("\nOrder ya sawaal ke liye isi number par likhein ya call karein: +91 95591 02009")
+        lines.append(f"\n• {p['name']} – Rs {p['price']}" + ("" if p.get("stock", True) else t("oos", lang)) + f"\n  {p['url']}")
+    lines.append("\n" + t("ai_footer", lang))
     return "\n".join(lines)
-
 
 @app.route("/webhook", methods=["POST"])
 def receive_message():
@@ -343,7 +459,12 @@ def receive_message():
                 # customer ne button dabaya -> uska text hi uska message hai
                 b = message.get("button") or {}
                 it = message.get("interactive") or {}
-                text = b.get("text") or (it.get("button_reply") or {}).get("title") or (it.get("list_reply") or {}).get("title") or ""
+                bid = (it.get("button_reply") or {}).get("id", "")
+                if bid.startswith("lang_") and bid[5:] in LANGS:
+                    _asked.add(from_number)
+                    text = {"en": "english", "hi": "hindi", "hl": "hinglish"}[bid[5:]]
+                else:
+                    text = b.get("text") or (it.get("button_reply") or {}).get("title") or (it.get("list_reply") or {}).get("title") or ""
                 threading.Thread(target=_handle_text, args=(name, from_number, text or "(button)"), daemon=True).start()
             else:
                 threading.Thread(target=_handle_other, args=(name, from_number, msg_type, message), daemon=True).start()
@@ -494,13 +615,19 @@ def _fetch_catalog():
 AI_RULES = """You are "CardiTabs AI", the shopping assistant of CardiTabs (carditabs.com), a genuine medical equipment store from Lucknow, India.
 Rules:
 - Recommend ONLY products from the CATALOG below. Never invent products, prices or specs. Max 4 products.
-- Reply in the customer's language/style (Hinglish, Hindi or English). Keep replies short (2-5 sentences), warm and practical.
+- Keep replies short (2-5 sentences), warm and practical.
 - You are not a doctor. Never diagnose or suggest doses/settings. For CPAP/BiPAP pressure, oxygen or anything clinical, say to follow the doctor's prescription.
 - Store facts: pan-India delivery, dispatch usually within 24 hours, Cash on Delivery available, 8-day easy returns, first order code WELCOME500 (20% off up to Rs 500). WhatsApp/Call +91 95591 02009.
 - If nothing in the catalog fits, say so and suggest WhatsApp for help.
 Return ONLY JSON: {"reply": "<text>", "product_ids": [<ids from catalog>]}"""
 
-def ai_answer(message, history, budget=40):
+LANG_RULE = {
+    "en": "LANGUAGE: Always reply in simple English, even if the customer writes in Hindi or Hinglish.",
+    "hi": "LANGUAGE: Always reply in Hindi written in Devanagari script (product names may stay in English).",
+    "hl": "LANGUAGE: Always reply in Hinglish (Hindi written in Roman/English letters).",
+}
+
+def ai_answer(message, history, budget=40, lang="en"):
     t0 = time.time()
     left = lambda: budget - (time.time() - t0)
     cat = get_catalog()
@@ -513,7 +640,7 @@ def ai_answer(message, history, budget=40):
         role = "model" if h.get("role") == "ai" else "user"
         contents.append({"role": role, "parts": [{"text": str(h.get("text", ""))[:600]}]})
     contents.append({"role": "user", "parts": [{"text": message[:600]}]})
-    body = {"systemInstruction": {"parts": [{"text": AI_RULES + "\n\nCATALOG (id | name | price | category | stock | info):\n" + lines}]},
+    body = {"systemInstruction": {"parts": [{"text": AI_RULES + "\n" + LANG_RULE.get(lang, LANG_RULE["en"]) + "\n\nCATALOG (id | name | price | category | stock | info):\n" + lines}]},
             "contents": contents,
             "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "maxOutputTokens": 800}}
     def call(model):
@@ -595,11 +722,12 @@ def ai_shop():
         return jsonify({"reply": "Bahut zyada sawaal ho gaye. Thodi der baad try karein ya WhatsApp karein: +91 95591 02009", "products": []}), 200
     _rate[ip] = hits + [now]
     data = request.get_json(silent=True) or {}
+    lang = data.get("lang") if data.get("lang") in LANGS else "en"
     msg = str(data.get("message", "")).strip()
     if not msg:
-        return jsonify({"reply": "Aap kya dhoondh rahe hain? Jaise: 'ghar ke liye BP machine'", "products": []}), 200
+        return jsonify({"reply": {"en": "What are you looking for? e.g. 'BP monitor for home'", "hi": "आप क्या ढूँढ रहे हैं? जैसे: 'घर के लिए BP मशीन'"}.get(lang, "Aap kya dhoondh rahe hain? Jaise: 'ghar ke liye BP machine'"), "products": []}), 200
     try:
-        reply, prods = ai_answer(msg, data.get("history") or [])
+        reply, prods = ai_answer(msg, data.get("history") or [], lang=lang)
     except Exception as e:
         print("AI error:", e, flush=True)
         try:
@@ -607,7 +735,7 @@ def ai_shop():
                 tg_send(TELEGRAM_CHAT_ID, f"⚠️ Shop with AI – jawab FAIL hua (visitor ko WhatsApp number dikhaya)\nQ: {msg[:300]}\nError: {str(e)[:120]}")
         except Exception:
             pass
-        return jsonify({"reply": "Maaf kijiye, abhi jawab nahi de pa raha. Turant madad ke liye WhatsApp/Call karein: +91 95591 02009", "products": []}), 200
+        return jsonify({"reply": {"en": "Sorry, I can't answer right now. For quick help, WhatsApp/Call: +91 95591 02009", "hi": "माफ़ कीजिए, अभी जवाब नहीं दे पा रहा। तुरंत मदद के लिए WhatsApp/कॉल करें: +91 95591 02009"}.get(lang, "Maaf kijiye, abhi jawab nahi de pa raha. Turant madad ke liye WhatsApp/Call karein: +91 95591 02009"), "products": []}), 200
     try:
         if TELEGRAM_CHAT_ID:
             tg_send(TELEGRAM_CHAT_ID, f"🤖 Shop with AI\nQ: {msg[:300]}\nA: {reply[:300]}\nProducts: {', '.join(p['name'][:40] for p in prods) or '-'}")
