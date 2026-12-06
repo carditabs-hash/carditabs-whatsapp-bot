@@ -550,10 +550,13 @@ def pick_model(force=False):
     pool.sort(key=lambda n: (ver(n), "latest" not in n), reverse=True)
     if not pool:
         raise RuntimeError("koi Gemini model nahi mila")
-    lite = sorted([n for n in names if "flash-lite" in n and "preview" not in n], key=ver, reverse=True)
-    _model.update(name=pool[0], t=time.time(), pool=(pool[:3] + lite[:2]))
-    print("GEMINI MODEL:", pool[0], flush=True)
-    return pool[0]
+    lite = sorted([n for n in names if "flash-lite" in n and not any(x in n for x in ("preview", "exp"))], key=ver, reverse=True)
+    # Shop chat ke liye "flash-lite" kaafi hai aur 2-5 sec mein jawab deta hai.
+    # Naye "flash" model (3.7/3.8) baar-baar 20+ sec timeout de rahe the, isliye wo sirf backup hain.
+    order = lite[:2] + pool[:3] if lite else pool[:3]
+    _model.update(name=order[0], t=time.time(), pool=order)
+    print("GEMINI MODEL:", order[0], "| backup:", ", ".join(order[1:]), flush=True)
+    return order[0]
 class _Fake:
     def __init__(self, code):
         self.status_code, self.ok, self.text = code, False, "timeout"
