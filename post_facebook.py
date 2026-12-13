@@ -1,10 +1,10 @@
 import os
 import requests
 from datetime import datetime
-import random
 
 PAGE_ID = os.environ["FB_PAGE_ID"]
 ACCESS_TOKEN = os.environ["FB_PAGE_ACCESS_TOKEN"]
+IG_USER_ID = os.environ.get("IG_USER_ID", "")
 
 POSTS = [
     {
@@ -30,25 +30,48 @@ POSTS = [
     },
 ]
 
-def post_to_facebook():
-    today = datetime.now().day
-    post = POSTS[today % len(POSTS)]
-
+def post_to_facebook(message):
     url = f"https://graph.facebook.com/v18.0/{PAGE_ID}/feed"
-    payload = {
-        "message": post["message"],
-        "access_token": ACCESS_TOKEN,
-    }
-
+    payload = {"message": message, "access_token": ACCESS_TOKEN}
     response = requests.post(url, data=payload)
     result = response.json()
-
     if "id" in result:
-        print(f"✅ Post successful! Post ID: {result['id']}")
-        print(f"Posted on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print(f"✅ Facebook post successful! Post ID: {result['id']}")
+        return True
     else:
-        print(f"❌ Error: {result}")
+        print(f"❌ Facebook Error: {result}")
         raise Exception(f"Facebook post failed: {result}")
 
+def post_to_instagram(message):
+    if not IG_USER_ID:
+        print("⚠️ IG_USER_ID not set — skipping Instagram")
+        return False
+    image_url = "https://carditabs.com/wp-content/uploads/2024/01/carditabs-logo.png"
+    create_url = f"https://graph.facebook.com/v18.0/{IG_USER_ID}/media"
+    create_payload = {"image_url": image_url, "caption": message, "access_token": ACCESS_TOKEN}
+    create_response = requests.post(create_url, data=create_payload)
+    create_result = create_response.json()
+    if "id" not in create_result:
+        print(f"❌ Instagram media create error: {create_result}")
+        raise Exception(f"Instagram media create failed: {create_result}")
+    container_id = create_result["id"]
+    print(f"📸 Instagram container created: {container_id}")
+    publish_url = f"https://graph.facebook.com/v18.0/{IG_USER_ID}/media_publish"
+    publish_payload = {"creation_id": container_id, "access_token": ACCESS_TOKEN}
+    publish_response = requests.post(publish_url, data=publish_payload)
+    publish_result = publish_response.json()
+    if "id" in publish_result:
+        print(f"✅ Instagram post successful! Post ID: {publish_result['id']}")
+        return True
+    else:
+        print(f"❌ Instagram publish error: {publish_result}")
+        raise Exception(f"Instagram publish failed: {publish_result}")
+
 if __name__ == "__main__":
-    post_to_facebook()
+    today = datetime.now().day
+    post = POSTS[today % len(POSTS)]
+    message = post["message"]
+    print(f"📅 Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"📝 Posting: {message[:60]}...")
+    post_to_facebook(message)
+    post_to_instagram(message)
